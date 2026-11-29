@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useParams, Link } from 'react-router-dom'
+import { useParams, Link, useSearchParams } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../auth/AuthProvider'
 import { generatePlanSkeleton } from '../lib/planGenerator'
@@ -27,10 +27,11 @@ import IntervalsActivityAnalysis from '../components/IntervalsActivityAnalysis'
 import IntervalsWellnessPanel from '../components/IntervalsWellnessPanel'
 import { ui } from '../ui/ui'
 import { useT } from '../i18n'
-import { IconCalendar, IconChat, IconHeart, IconHome } from '../components/icons'
+import { IconCalendar, IconChat, IconHeart, IconHome, IconUser } from '../components/icons'
 
 export default function CoachAthlete() {
   const { athleteId } = useParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const { user } = useAuth()
   const t = useT()
 
@@ -48,6 +49,7 @@ export default function CoachAthlete() {
   const [milestones, setMilestones] = useState([])
   const [tests, setTests] = useState([])
   const [intervalsActivities, setIntervalsActivities] = useState([])
+  const [reviewedSessionIds, setReviewedSessionIds] = useState(() => new Set())
   const intervalsBySession = useMemo(() => {
     const grouped = new Map()
     intervalsActivities.forEach((activity) => {
@@ -58,15 +60,38 @@ export default function CoachAthlete() {
     return grouped
   }, [intervalsActivities])
   const [disciplines, setDisciplines] = useState([])
-  const [tab, setTab] = useState('resumen')
+  const [tab, setTab] = useState('calendario')
   const [calendarView, setCalendarView] = useState('calendar')
   const [calendarFocus, setCalendarFocus] = useState(null) // { date, key }: lleva el calendario a esa semana
   const [libraryDraft, setLibraryDraft] = useState(null) // { kind, defaultName, payload }
+  const reviewSessionId = searchParams.get('review')
 
   useEffect(() => {
     loadAll()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [athleteId])
+
+  useEffect(() => {
+    if (!reviewSessionId || !sessions.length || calendarFocus?.sessionId === reviewSessionId) return
+    const target = sessions.find((session) => session.id === reviewSessionId)
+    if (!target) return
+    setTab('calendario')
+    setCalendarView('calendar')
+    setCalendarFocus({
+      date: target.session_date || target.completed_at?.slice(0, 10) || todayISO(),
+      sessionId: target.id,
+      key: Date.now(),
+    })
+  }, [reviewSessionId, sessions, calendarFocus?.sessionId])
+
+  function handleSessionReviewed(sessionId) {
+    setReviewedSessionIds((current) => new Set([...current, sessionId]))
+    if (reviewSessionId === sessionId) {
+      const next = new URLSearchParams(searchParams)
+      next.delete('review')
+      setSearchParams(next, { replace: true })
+    }
+  }
 
   // silent = true: recarga los datos sin tapar la pantalla con "Cargando…"
   // (lo usan los paneles nuevos para no perder lo que tienes desplegado).
@@ -113,6 +138,14 @@ export default function CoachAthlete() {
       setMesocycles(meso || [])
       setMacrocycles(macros || [])
       setSessions(sess || [])
+      const sessionIds = (sess || []).map((session) => session.id)
+      if (sessionIds.length && user?.id) {
+        const { data: reviews } = await supabase.from('coach_session_reviews')
+          .select('session_id')
+          .eq('coach_id', user.id)
+          .in('session_id', sessionIds)
+        setReviewedSessionIds(new Set((reviews || []).map((review) => review.session_id)))
+      } else setReviewedSessionIds(new Set())
       setHrZones(hz || null)
       setMilestones(ms || [])
       setTests(tst || [])
@@ -123,6 +156,7 @@ export default function CoachAthlete() {
       setHrZones(null)
       setMilestones([])
       setTests([])
+      setReviewedSessionIds(new Set())
     }
 
     setLoading(false)
@@ -156,7 +190,7 @@ export default function CoachAthlete() {
   if (!athlete) return <p className="text-red">{t('ed.notFound')}</p>
 
   return (
-    <div className="space-y-6">
+    <div className="w-full min-w-0 max-w-full space-y-6">
       <div>
         <Link to="/coach" className="text-sm text-slate hover:text-navy">{t('ed.back')}</Link>
         <h1 className="font-display text-2xl text-navy mt-2">{athlete.full_name || athlete.email}</h1>
@@ -170,11 +204,12 @@ export default function CoachAthlete() {
 
       <nav aria-label={t('nav.coachSections')} className="grid grid-cols-2 gap-2 sm:hidden">
         {[
-          ['resumen', t('ed.tab.summary'), IconHome],
           ['calendario', t('nav.calendar'), IconCalendar],
+          ['plan', t('ed.tab.plan'), IconCalendar],
+          ['chat', t('nav.chatShort'), IconChat],
           ['bienestar', t('wellness.title'), IconHeart],
           ['zonas', t('nav.zones'), IconHeart],
-          ['chat', t('nav.chatShort'), IconChat],
+          ['resumen', t('coach.profileTab'), IconUser],
         ].map(([id, label, Icon]) => (
           <button
             key={id}
@@ -191,16 +226,17 @@ export default function CoachAthlete() {
         ))}
       </nav>
 
-      <nav aria-label={t('nav.coachSections')} className="hidden gap-2 border-b border-mist sm:flex">
+      <nav aria-label={t('nav.coachSections')} className="hidden flex-wrap gap-2 border-b border-mist sm:flex">
         {[
-          ['resumen', t('ed.tab.summary')],
           ['calendario', t('nav.calendar')],
+          ['plan', t('ed.tab.plan')],
+          ['chat', t('nav.chatShort')],
           ['bienestar', t('wellness.title')],
           ['zonas', t('nav.zones')],
-          ['chat', t('nav.chatShort')],
+          ['resumen', t('coach.profileTab')],
         ].map(([id, label]) => (
           <button key={id} type="button" onClick={() => setTab(id)} aria-pressed={tab === id}
-            className={`-mb-px whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${tab === id ? 'border-red text-red' : 'border-transparent text-slate hover:text-navy'}`}>
+            className={`-mb-px min-h-11 whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${tab === id ? 'border-red text-red' : 'border-transparent text-slate hover:text-navy'}`}>
             {label}
           </button>
         ))}
@@ -218,19 +254,19 @@ export default function CoachAthlete() {
           sessions={sessions}
           disciplines={disciplines}
           onReload={loadAll}
-          onGoToPlan={() => { setCalendarView('plan'); setTab('calendario') }}
+          onGoToPlan={() => setTab('plan')}
           onSaveToLibrary={saveToLibrary}
         />
       )}
 
       {tab === 'calendario' && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-mist bg-surface px-4 py-3">
         <div><h2 className="font-display text-lg text-navy">{t('nav.calendar')}</h2><p className="text-xs text-slate">{t('coach.calendarViewHelp')}</p></div>
-        <label className="flex items-center gap-2 text-sm font-medium text-slate"><span>{t('coach.calendarView')}</span><select value={calendarView} onChange={(event) => setCalendarView(event.target.value)} className="min-h-11 rounded-lg border border-mist bg-white px-3 py-2 font-semibold text-navy focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand">
-          <option value="calendar">{t('nav.calendar')}</option><option value="plan">{t('ed.tab.plan')}</option><option value="activities">{t('coach.intervalsActivities')}</option>
+        <label className="flex min-w-0 max-w-full flex-wrap items-center gap-2 text-sm font-medium text-slate"><span>{t('coach.calendarView')}</span><select value={calendarView} onChange={(event) => setCalendarView(event.target.value)} className="min-h-11 max-w-full rounded-lg border border-mist bg-white px-3 py-2 font-semibold text-navy focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand">
+          <option value="calendar">{t('nav.calendar')}</option><option value="activities">{t('coach.intervalsActivities')}</option>
         </select></label>
       </div>}
 
-      {tab === 'calendario' && calendarView === 'plan' &&
+      {tab === 'plan' &&
         (plan ? (
           <PlanEditor
             plan={plan}
@@ -242,6 +278,8 @@ export default function CoachAthlete() {
             races={races}
             onReload={loadAll}
             onSaveToLibrary={saveToLibrary}
+            reviewedSessionIds={reviewedSessionIds}
+            onReviewMarked={handleSessionReviewed}
             onShowInCalendar={(date) => {
               setCalendarFocus({ date, key: Date.now() })
               setCalendarView('calendar')
@@ -285,7 +323,10 @@ export default function CoachAthlete() {
           onSaveSessionToLibrary={(session) => saveToLibrary('session', session)}
           focusDate={calendarFocus?.date}
           focusKey={calendarFocus?.key}
-          onShowInPlan={() => setCalendarView('plan')}
+          focusSessionId={calendarFocus?.sessionId}
+          reviewedSessionIds={reviewedSessionIds}
+          onReviewMarked={handleSessionReviewed}
+          onShowInPlan={() => setTab('plan')}
         />
       )}
       {tab === 'calendario' && calendarView === 'activities' && <section className="space-y-4">
@@ -551,7 +592,7 @@ function PlanBuilder({ athleteId, coachId, races, disciplines, onCreated }) {
 // ----------------------------------------------------------------------------
 // EDITAR PLAN + SESIONES + EVALUACIÓN
 // ----------------------------------------------------------------------------
-function PlanEditor({ plan, athleteId, mesocycles, sessions, disciplines, races, onReload, onSaveToLibrary, onShowInCalendar, manualZones = {} }) {
+function PlanEditor({ plan, athleteId, mesocycles, sessions, disciplines, races, onReload, onSaveToLibrary, onShowInCalendar, reviewedSessionIds = new Set(), onReviewMarked, manualZones = {} }) {
   const t = useT()
   const weeks = useMemo(() => {
     const byWeek = {}
@@ -685,6 +726,8 @@ function PlanEditor({ plan, athleteId, mesocycles, sessions, disciplines, races,
                   mesocycles={mesocycles}
                   planStart={plan.start_date}
                   onChanged={onReload}
+                  isReviewed={reviewedSessionIds.has(s.id)}
+                  onReviewMarked={onReviewMarked}
                   onSaveToLibrary={(session) => onSaveToLibrary('session', session)}
                 />
               ))}

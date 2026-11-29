@@ -45,7 +45,7 @@ function sortSessions(list) {
 // el atleta, pero editable: "+" crea una sesión en ese día, arrastrar una
 // sesión a otro día la mueve, y pulsar una sesión abre su editor completo.
 // Todo lo que se coloca aquí aparece en el calendario del atleta.
-export default function CoachCalendar({ athlete, athleteId, plan, sessions, intervalsBySession = new Map(), mesocycles, disciplines, milestones, manualZones = {}, onReload, onSaveSessionToLibrary, focusDate = null, focusKey = null, onShowInPlan }) {
+export default function CoachCalendar({ athlete, athleteId, plan, sessions, intervalsBySession = new Map(), mesocycles, disciplines, milestones, manualZones = {}, onReload, onSaveSessionToLibrary, focusDate = null, focusKey = null, focusSessionId = null, reviewedSessionIds = new Set(), onReviewMarked, onShowInPlan }) {
   const t = useT()
   const today = useToday()
   const [view, setView] = useState('week')
@@ -64,9 +64,10 @@ export default function CoachCalendar({ athlete, athleteId, plan, sessions, inte
       setView('week')
       setCursor(focusDate)
       setSelectedDay(focusDate)
+      setSelectedId(focusSessionId || null)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusKey])
+  }, [focusKey, focusDate, focusSessionId])
 
   const planStart = plan?.start_date || null
 
@@ -83,6 +84,12 @@ export default function CoachCalendar({ athlete, athleteId, plan, sessions, inte
 
   const undated = useMemo(() => sortSessions(sessions.filter((s) => !s.session_date)), [sessions])
   const selected = sessions.find((s) => s.id === selectedId) || null
+
+  useEffect(() => {
+    if (selected && focusSessionId === selected.id) {
+      document.getElementById('coach-calendar-session-detail')?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    }
+  }, [selected, focusSessionId])
 
   const eventsByDate = useMemo(() => {
     const map = new Map()
@@ -425,7 +432,7 @@ export default function CoachCalendar({ athlete, athleteId, plan, sessions, inte
       {view === 'week' ? renderWeek() : renderMonth()}
 
       {selected ? (
-        <div className="bg-surface border-2 border-navy rounded-sm">
+        <div id="coach-calendar-session-detail" className="bg-surface border-2 border-navy rounded-sm scroll-mt-4">
           <div className="px-5 py-3 bg-bg-dim flex items-center justify-between gap-3">
             <h3 className="font-display text-lg text-navy">
               {selected.session_date ? longDayTitle(selected.session_date) : t('cc.sessionNoDay')}
@@ -452,6 +459,8 @@ export default function CoachCalendar({ athlete, athleteId, plan, sessions, inte
             planStart={planStart}
             onChanged={() => onReload(true)}
             onSaveToLibrary={onSaveSessionToLibrary}
+            isReviewed={reviewedSessionIds.has(selected.id)}
+            onReviewMarked={onReviewMarked}
           />
         </div>
       ) : (

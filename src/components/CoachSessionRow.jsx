@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../auth/AuthProvider'
 import { suggestedSessionTypes } from '../lib/planGenerator'
@@ -18,8 +18,9 @@ import IntervalsSessionActivities from './IntervalsSessionActivities'
 // CoachAthlete.jsx para poder usarla también desde el calendario; añade el
 // campo «Fecha» (la que coloca la tarjeta en el calendario del atleta) y el
 // botón «Guardar en biblioteca».
-export default function CoachSessionRow({ session, athleteId, disciplines, intervalsActivities = [], mesocycles = [], planStart = null, onChanged, onSaveToLibrary, manualZones = {} }) {
+export default function CoachSessionRow({ session, athleteId, disciplines, intervalsActivities = [], mesocycles = [], planStart = null, onChanged, onSaveToLibrary, manualZones = {}, isReviewed = false, onReviewMarked }) {
   const t = useT()
+  const { user } = useAuth()
   const [type, setType] = useState(session.session_type || '')
   const [description, setDescription] = useState(session.description || '')
   const [km, setKm] = useState(session.km_estimated ?? '')
@@ -31,6 +32,10 @@ export default function CoachSessionRow({ session, athleteId, disciplines, inter
   const [saving, setSaving] = useState(false)
   const [evaluations, setEvaluations] = useState(null)
   const [showEval, setShowEval] = useState(false)
+  const [reviewed, setReviewed] = useState(isReviewed)
+  const [reviewSaving, setReviewSaving] = useState(false)
+
+  useEffect(() => setReviewed(isReviewed), [isReviewed])
 
   const discipline = findDiscipline(disciplines, disciplineId)
 
@@ -81,6 +86,23 @@ export default function CoachSessionRow({ session, athleteId, disciplines, inter
     setEvaluations(data || [])
   }
 
+  async function markReviewed() {
+    if (!user?.id || reviewed || reviewSaving) return
+    setReviewSaving(true)
+    const { error } = await supabase.from('coach_session_reviews').upsert({
+      session_id: session.id,
+      coach_id: user.id,
+      reviewed_at: new Date().toISOString(),
+    }, { onConflict: 'session_id,coach_id' })
+    setReviewSaving(false)
+    if (error) {
+      ui.error(error.message)
+      return
+    }
+    setReviewed(true)
+    onReviewMarked?.(session.id)
+  }
+
   function toggleEval() {
     setShowEval((v) => !v)
     if (!evaluations) loadEvaluations()
@@ -96,12 +118,12 @@ export default function CoachSessionRow({ session, athleteId, disciplines, inter
           onChange={(e) => setDate(e.target.value)}
           aria-label={t('csr.dateAria')}
           title={t('csr.dateTitle')}
-          className="border border-mist rounded-sm px-2 py-1.5 text-sm bg-surface"
+          className="min-h-11 border border-mist rounded-sm px-2 py-2 text-sm bg-surface"
         />
         <select
           value={disciplineId}
           onChange={(e) => setDisciplineId(e.target.value)}
-          className="border border-mist rounded-sm px-2 py-1.5 text-sm bg-surface"
+          className="min-h-11 max-w-full border border-mist rounded-sm px-2 py-2 text-sm bg-surface"
         >
           <option value="">{t('csr.discipline')}</option>
           {disciplines.map((d) => (
@@ -113,7 +135,7 @@ export default function CoachSessionRow({ session, athleteId, disciplines, inter
           value={durationPlanned}
           onChange={(e) => setDurationPlanned(e.target.value)}
           placeholder={t('csr.durationPh')}
-          className="w-44 border border-mist rounded-sm px-2 py-1.5 text-sm"
+          className="min-h-11 w-full max-w-44 border border-mist rounded-sm px-2 py-2 text-sm"
         />
         {session.session_load != null && (
           <span className="font-mono text-[11px] text-navy-light ml-auto">
@@ -181,7 +203,7 @@ export default function CoachSessionRow({ session, athleteId, disciplines, inter
           <button
             onClick={handleSave}
             disabled={saving}
-            className="text-xs font-semibold text-white bg-primary hover:bg-primary-hover px-3 py-1.5 rounded-sm disabled:opacity-60 w-full sm:w-auto"
+            className="min-h-11 text-sm font-semibold text-white bg-primary hover:bg-primary-hover px-4 py-2 rounded-lg disabled:opacity-60 w-full sm:w-auto"
           >
             {saving ? t('common.saving') : t('common.save')}
           </button>
@@ -198,6 +220,16 @@ export default function CoachSessionRow({ session, athleteId, disciplines, inter
 
       <div className="mt-2 flex flex-wrap items-center gap-3 pl-0 sm:pl-[calc(8.3%)]">
         <StatusBadge status={session.status} />
+        {session.status === 'completado' && (
+          <button
+            type="button"
+            onClick={markReviewed}
+            disabled={reviewed || reviewSaving}
+            className={`min-h-11 rounded-lg border px-3 py-2 text-sm font-semibold transition-colors ${reviewed ? 'border-brand/40 bg-brand/10 text-navy' : 'border-mist bg-white text-navy hover:border-brand hover:bg-brand/10'} disabled:cursor-default`}
+          >
+            {reviewed ? t('coach.reviewed') : reviewSaving ? t('common.saving') : t('coach.markReviewed')}
+          </button>
+        )}
         <CoachStatusControl session={session} onChanged={onChanged} />
         {session.hr_zone_target && <span className="rounded-full bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700">{session.hr_zone_target}{manualZones[session.hr_zone_target] ? ` · ${manualZones[session.hr_zone_target].lo}–${manualZones[session.hr_zone_target].hi} bpm` : ''}</span>}
         {toSafeHref(session.link_url) && (

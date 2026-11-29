@@ -86,18 +86,19 @@ export default function CoachHome() {
       .lte('session_date', addDays(todayISO(), 7))
     setRecent(windowRows || [])
 
-    // Sesiones completadas sin evaluación del entrenador todavía
-    // Anti-join en la propia consulta: solo las NO evaluadas, así el límite de 30
-    // no se llena con sesiones que ya tienen valoración.
+    // Mostrar sesiones completadas aún no valoradas ni marcadas como vistas.
     const { data: sessions } = await supabase
       .from('sessions')
-      .select('*, training_plans(athlete_id, profiles:athlete_id(full_name,email,is_active)), session_evaluations!left(id)')
+      .select('*, training_plans(athlete_id, profiles:athlete_id(full_name,email,is_active)), session_evaluations(id), coach_session_reviews(id)')
       .eq('status', 'completado')
-      .is('session_evaluations', null)
       .order('completed_at', { ascending: false })
-      .limit(30)
+      .limit(100)
 
-    setPending((sessions || []).filter((s) => s.training_plans?.profiles?.is_active !== false))
+    setPending((sessions || []).filter((s) =>
+      !s.session_evaluations?.length &&
+      !s.coach_session_reviews?.length &&
+      s.training_plans?.profiles?.is_active !== false
+    ))
 
     // Mensajes del chat que los atletas te han enviado y aún no has leído.
     // Si todavía no se ha ejecutado la migración 0003, esta consulta falla y
@@ -261,15 +262,15 @@ export default function CoachHome() {
         ) : (
           <div className="bg-surface border border-mist rounded-xl divide-y divide-mist">
             {(showAllPending ? pending : pending.slice(0, 6)).map((s) => (
-              <div key={s.id} className="px-5 py-4 flex flex-wrap items-center justify-between gap-3">
-                <div>
+              <div key={s.id} className="min-w-0 px-4 py-4 sm:px-5 flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0 flex-1">
                   <p className="font-semibold text-sm">
                     {s.training_plans?.profiles?.full_name || s.training_plans?.profiles?.email} · {t('coach.weekDay', { w: s.week_number, d: s.day_number })}
                   </p>
-                  <p className="text-sm text-slate">{s.session_type} — {t('coach.rpeReal', { v: s.rpe_actual || '—' })}</p>
+                  <p className="text-sm text-slate">{s.session_type} · {s.session_date ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${s.session_date}T12:00:00Z`)) : t('coach.rpeReal', { v: s.rpe_actual || '—' })}</p>
                 </div>
-                <Link to={`/coach/atleta/${s.training_plans.athlete_id}`} className="text-sm font-semibold text-navy hover:text-red underline underline-offset-4">
-                  {t('coach.review')}
+                <Link to={`/coach/atleta/${s.training_plans.athlete_id}?review=${encodeURIComponent(s.id)}`} className="inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-navy hover:bg-brand-deep sm:w-auto">
+                  {t('coach.openInCalendar')}
                 </Link>
               </div>
             ))}
