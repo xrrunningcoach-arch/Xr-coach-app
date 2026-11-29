@@ -36,6 +36,7 @@ Deno.serve(async (request) => {
   const admin = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } })
   const requestBody = await request.json().catch(() => ({}))
   const forceWellness = requestBody?.force_wellness === true
+  const forceActivities = requestBody?.force_activities === true
   const { data: profile } = await admin.from('profiles').select('role,is_active,coach_approved').eq('id', user.id).maybeSingle()
   if (!profile || profile.is_active === false) return json({ error: 'Active account required' }, 403)
   let ownerId = user.id
@@ -51,7 +52,7 @@ Deno.serve(async (request) => {
     .select('access_token,last_activity_sync_at,last_wellness_sync_at').eq('profile_id', ownerId).maybeSingle()
   if (connectionError) return json({ error: 'Could not read Intervals connection' }, 500)
   if (!connection?.access_token) return json({ connected: false, synced: 0 })
-  const syncActivities = !connection.last_activity_sync_at || Date.now() - new Date(connection.last_activity_sync_at).getTime() >= 60 * 60 * 1000
+  const syncActivities = forceActivities || !connection.last_activity_sync_at || Date.now() - new Date(connection.last_activity_sync_at).getTime() >= 60 * 60 * 1000
   const syncWellness = forceWellness || !connection.last_wellness_sync_at || Date.now() - new Date(connection.last_wellness_sync_at).getTime() >= 12 * 60 * 60 * 1000
   if (!syncActivities && !syncWellness) return json({ connected: true, skipped: true, synced: 0, wellness_synced: 0, wellness_error: null })
 

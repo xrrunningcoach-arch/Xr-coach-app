@@ -12,13 +12,13 @@ import DisciplineFields from './DisciplineFields'
 import StrengthExercises from './StrengthExercises'
 import { ui } from '../ui/ui'
 import { useT } from '../i18n'
-import IntervalsActivityAnalysis from './IntervalsActivityAnalysis'
+import IntervalsSessionActivities from './IntervalsSessionActivities'
 
 // Fila de edición de una sesión (vista del entrenador). Movida desde
 // CoachAthlete.jsx para poder usarla también desde el calendario; añade el
 // campo «Fecha» (la que coloca la tarjeta en el calendario del atleta) y el
 // botón «Guardar en biblioteca».
-export default function CoachSessionRow({ session, athleteId, disciplines, mesocycles = [], planStart = null, onChanged, onSaveToLibrary, manualZones = {} }) {
+export default function CoachSessionRow({ session, athleteId, disciplines, intervalsActivities = [], mesocycles = [], planStart = null, onChanged, onSaveToLibrary, manualZones = {} }) {
   const t = useT()
   const [type, setType] = useState(session.session_type || '')
   const [description, setDescription] = useState(session.description || '')
@@ -211,14 +211,14 @@ export default function CoachSessionRow({ session, athleteId, disciplines, mesoc
         </button>
       </div>
 
-      {session.intervals_activity_id && <div className="mt-3 rounded-lg border border-brand/50 bg-brand/10 p-3 sm:ml-[8.3%]">
+      {intervalsActivities.length > 0 && <div className="mt-3 rounded-lg border border-brand/50 bg-brand/10 p-3 sm:ml-[8.3%]">
         <p className="font-mono text-[11px] font-semibold uppercase text-navy">{t('intervals.synced')}</p>
         <p className="mt-1 text-sm text-ink">{[
           session.distance_actual_km != null ? `${Number(session.distance_actual_km).toFixed(2)} km` : null,
           session.duration_actual_min != null ? `${Math.round(session.duration_actual_min)} min` : null,
           session.avg_hr_actual != null ? `${session.avg_hr_actual} bpm` : null,
         ].filter(Boolean).join(' · ') || t('intervals.run')}</p>
-        <IntervalsActivityAnalysis activityId={session.intervals_activity_id} athleteId={athleteId} />
+        <IntervalsSessionActivities activities={intervalsActivities} sessionId={session.id} athleteId={athleteId} />
       </div>}
 
       {showEval && <EvaluationBox sessionId={session.id} evaluations={evaluations} onAdded={loadEvaluations} />}

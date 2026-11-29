@@ -48,6 +48,15 @@ export default function CoachAthlete() {
   const [milestones, setMilestones] = useState([])
   const [tests, setTests] = useState([])
   const [intervalsActivities, setIntervalsActivities] = useState([])
+  const intervalsBySession = useMemo(() => {
+    const grouped = new Map()
+    intervalsActivities.forEach((activity) => {
+      if (!activity.session_id) return
+      if (!grouped.has(activity.session_id)) grouped.set(activity.session_id, [])
+      grouped.get(activity.session_id).push(activity)
+    })
+    return grouped
+  }, [intervalsActivities])
   const [disciplines, setDisciplines] = useState([])
   const [tab, setTab] = useState('resumen')
   const [calendarView, setCalendarView] = useState('calendar')
@@ -267,6 +276,7 @@ export default function CoachAthlete() {
           athleteId={athlete.id}
           plan={plan}
           sessions={sessions}
+          intervalsBySession={intervalsBySession}
           manualZones={manualZones}
           mesocycles={mesocycles}
           disciplines={disciplines}
@@ -669,6 +679,7 @@ function PlanEditor({ plan, athleteId, mesocycles, sessions, disciplines, races,
                   key={s.id}
                   session={s}
                   athleteId={athleteId}
+                  intervalsActivities={intervalsBySession.get(s.id) || []}
                   manualZones={manualZones}
                   disciplines={disciplines}
                   mesocycles={mesocycles}

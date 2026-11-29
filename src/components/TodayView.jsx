@@ -8,6 +8,7 @@ import { disciplineColor } from '../lib/disciplineColors'
 import { disciplineName, findDiscipline } from '../lib/disciplines'
 import SessionCard from './SessionCard'
 import IntervalsActivityAnalysis from './IntervalsActivityAnalysis'
+import IntervalsSessionActivities from './IntervalsSessionActivities'
 import RpeSelector from './RpeSelector'
 import { buildSubmitParams } from '../lib/sessionLog'
 import StatusBadge from './StatusBadge'
@@ -80,7 +81,7 @@ function QuickLog({ session, onSaved }) {
   )
 }
 
-function SessionBlock({ session, discipline, color, evaluations, onUpdated, today, quick = true, showDate = false, manualZones = {} }) {
+function SessionBlock({ session, discipline, color, evaluations, onUpdated, today, quick = true, showDate = false, manualZones = {}, intervalsActivities = [], athleteId }) {
   const t = useT()
   const [details, setDetails] = useState(false)
   const pending = session.status === 'pendiente'
@@ -105,7 +106,7 @@ function SessionBlock({ session, discipline, color, evaluations, onUpdated, toda
         {session.description && <p className="text-sm text-ink/90 mt-2 whitespace-pre-line">{session.description}</p>}
         {meta.length > 0 && <p className="font-mono text-xs text-navy-light mt-2">{meta.join(' · ')}</p>}
         {session.hr_zone_target && <p className="mt-2 inline-flex rounded-full border border-red-200 bg-red-50 px-3 py-1 text-xs font-semibold text-red-700">{session.hr_zone_target}{manualZones[session.hr_zone_target] ? ` · ${manualZones[session.hr_zone_target].lo}–${manualZones[session.hr_zone_target].hi} bpm` : ''}</p>}
-        {session.intervals_activity_id && <div className="mt-3 rounded-lg bg-brand/15 border border-brand/40 p-3">
+        {intervalsActivities.length > 0 && <div className="mt-3 rounded-lg bg-brand/15 border border-brand/40 p-3">
           <p className="font-mono text-[11px] uppercase font-semibold text-navy">{t('intervals.synced')}</p>
           <p className="mt-1 text-sm text-ink">
             {[session.distance_actual_km != null ? `${Number(session.distance_actual_km).toFixed(2)} km` : null,
@@ -113,7 +114,7 @@ function SessionBlock({ session, discipline, color, evaluations, onUpdated, toda
               session.distance_actual_km > 0 && session.duration_actual_min > 0 ? formatPace(session.duration_actual_min, session.distance_actual_km) : null,
               session.avg_hr_actual ? `${session.avg_hr_actual} bpm` : null].filter(Boolean).join(' · ')}
           </p>
-          <IntervalsActivityAnalysis activityId={session.intervals_activity_id} />
+          <IntervalsSessionActivities activities={intervalsActivities} sessionId={session.id} athleteId={athleteId} editable onChanged={onUpdated} />
         </div>}
 
         {pending && quick && <QuickLog session={session} onSaved={onUpdated} />}
@@ -129,15 +130,51 @@ function SessionBlock({ session, discipline, color, evaluations, onUpdated, toda
       </div>
       {details && (
         <div className="border-t border-mist">
-          <SessionCard session={session} discipline={discipline} evaluations={evaluations} onUpdated={onUpdated} manualZones={manualZones} />
+          <SessionCard session={session} discipline={discipline} evaluations={evaluations} onUpdated={onUpdated} manualZones={manualZones} intervalsActivities={intervalsActivities} athleteId={athleteId} />
         </div>
       )}
     </article>
   )
 }
 
+function AttachActivity({ activity, sessions, athleteId, onChanged }) {
+  const t = useT()
+  const [sessionId, setSessionId] = useState(sessions.length === 1 ? sessions[0].id : '')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  async function attach() {
+    if (!sessionId || !athleteId) return
+    setSaving(true)
+    setError('')
+    const { data: linked } = await supabase.from('intervals_activities')
+      .select('provider_activity_id')
+      .eq('profile_id', athleteId)
+      .eq('session_id', sessionId)
+    const { error: updateError } = await supabase.from('intervals_activities')
+      .update({ session_id: sessionId, session_detached: false, activity_order: linked?.length || 0 })
+      .eq('profile_id', athleteId)
+      .eq('provider_activity_id', activity.provider_activity_id)
+      .is('session_id', null)
+    setSaving(false)
+    if (updateError) { setError(updateError.message); return }
+    ui.success(t('intervals.attached'))
+    onChanged?.()
+  }
+
+  return <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+    <label className="sr-only" htmlFor={`intervals-session-${activity.provider_activity_id}`}>{t('intervals.chooseSession')}</label>
+    {sessions.length > 1 && <select id={`intervals-session-${activity.provider_activity_id}`} value={sessionId} onChange={(event) => setSessionId(event.target.value)} className="min-h-11 flex-1 rounded-lg border border-mist bg-surface px-3 text-sm text-ink">
+      <option value="">{t('intervals.chooseSession')}</option>
+      {sessions.map((session) => <option key={session.id} value={session.id}>{session.session_type || t('common.session')} · {session.km_estimated ? `${session.km_estimated} km` : ''}</option>)}
+    </select>}
+    <button type="button" onClick={attach} disabled={!sessionId || saving} className="min-h-11 rounded-lg bg-brand px-4 text-sm font-semibold text-navy hover:bg-brand-deep disabled:opacity-50">{saving ? t('common.saving') : t('intervals.attach')}</button>
+    {error && <p role="alert" className="text-xs text-red-700">{t('intervals.attachFailed', { message: error })}</p>}
+  </div>
+}
+
 // Pantalla «Hoy»: lo que el atleta necesita al abrir la app, en una sola columna.
-export default function TodayView({ today, profile, plan, race, sessions, intervalsActivities = [], wellnessSummary = null, disciplines, evaluationsBySession, unread, onUpdated, onNavigate, manualZones = {} }) {
+export default function TodayView({ today, athleteId, profile, plan, race, sessions, intervalsActivities = [], wellnessSummary = null, intervalsRefresh = {}, onRefreshIntervals, disciplines, evaluationsBySession, unread, onUpdated, onNavigate, manualZones = {} }) {
   const t = useT()
 
   const data = useMemo(() => {
@@ -170,6 +207,16 @@ export default function TodayView({ today, profile, plan, race, sessions, interv
   const daysToRace = plan?.race_date ? diffDays(plan.race_date, today) : null
   const allDone = data.todays.length > 0 && data.todays.every((s) => s.status !== 'pendiente')
 
+  const activitiesBySession = useMemo(() => {
+    const map = new Map()
+    intervalsActivities.forEach((activity) => {
+      if (!activity.session_id) return
+      if (!map.has(activity.session_id)) map.set(activity.session_id, [])
+      map.get(activity.session_id).push(activity)
+    })
+    return map
+  }, [intervalsActivities])
+
   const renderSession = (s, extra = {}) => {
     const d = findDiscipline(disciplines, s.discipline_id)
     return (
@@ -182,6 +229,8 @@ export default function TodayView({ today, profile, plan, race, sessions, interv
         onUpdated={onUpdated}
         today={today}
         manualZones={manualZones}
+        athleteId={athleteId}
+        intervalsActivities={activitiesBySession.get(s.id) || []}
         {...extra}
       />
     )
@@ -201,16 +250,22 @@ export default function TodayView({ today, profile, plan, race, sessions, interv
               {firstName ? t('today.hello', { name: firstName }) : t('today.title')}
             </h1>
           </div>
-          {profile && <button
-            type="button"
-            onClick={() => window.dispatchEvent(new Event('xr:open-account'))}
-            aria-label={t('mobile.openAccount')}
-            aria-haspopup="dialog"
-            className="md:hidden grid h-12 w-12 shrink-0 place-items-center rounded-xl border border-brand bg-brand text-navy shadow-sm transition hover:bg-brand-deep focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy"
-          >
-            <IconUser width={22} height={22} />
-          </button>}
+          <div className="flex shrink-0 items-center gap-2">
+            {onRefreshIntervals && <button type="button" onClick={onRefreshIntervals} disabled={intervalsRefresh.status === 'loading'} aria-label={t('intervals.refreshNow')} title={t('intervals.refreshNow')} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-brand bg-brand px-3 text-sm font-semibold text-navy shadow-sm transition hover:bg-brand-deep disabled:cursor-wait disabled:opacity-60"><span aria-hidden="true" className={intervalsRefresh.status === 'loading' ? 'animate-spin' : ''}>↻</span><span className="hidden sm:inline">{intervalsRefresh.status === 'loading' ? t('intervals.refreshing') : t('intervals.refreshNow')}</span></button>}
+            {profile && <button
+              type="button"
+              onClick={() => window.dispatchEvent(new Event('xr:open-account'))}
+              aria-label={t('mobile.openAccount')}
+              aria-haspopup="dialog"
+              className="md:hidden grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-mist bg-surface text-navy shadow-sm transition hover:bg-bg-dim focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy"
+            >
+              <IconUser width={22} height={22} />
+            </button>}
+          </div>
       </header>
+
+      {intervalsRefresh.status === 'success' && <p role="status" className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{t('intervals.refreshComplete', { count: intervalsRefresh.count })}</p>}
+      {intervalsRefresh.status === 'error' && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{t('intervals.refreshFailed', { message: intervalsRefresh.message })}</p>}
 
       {unread > 0 && (
         <button
@@ -240,10 +295,11 @@ export default function TodayView({ today, profile, plan, race, sessions, interv
       )}
 
       {importedToday.length > 0 && <section className="space-y-3" aria-label={t('intervals.imported')}>
-        <h2 className="font-display text-xl text-navy">{t('intervals.imported')}</h2>
+        <h2 className="font-display text-xl text-navy">{t('intervals.unassignedTitle')}</h2>
         {importedToday.map((activity) => {
           const km = Number(activity.distance_m || 0) / 1000
           const minutes = Number(activity.moving_time_s || 0) / 60
+          const attachableSessions = sessions.filter((session) => session.session_date === today && session.status !== 'saltado')
           return <article key={activity.provider_activity_id} className="bg-brand/10 border border-brand/50 rounded-xl p-4">
             <p className="font-mono text-[11px] uppercase text-navy-light">Intervals.icu · {activity.activity_type || t('intervals.run')}</p>
             <h3 className="font-display text-lg text-navy mt-1">{activity.activity_name || t('intervals.run')}</h3>
@@ -254,6 +310,7 @@ export default function TodayView({ today, profile, plan, race, sessions, interv
               activity.average_hr ? `${activity.average_hr} bpm` : null,
             ].filter(Boolean).join(' · ')}</p>
             <IntervalsActivityAnalysis activityId={activity.provider_activity_id} />
+            {attachableSessions.length > 0 ? <AttachActivity activity={activity} sessions={attachableSessions} athleteId={athleteId} onChanged={onUpdated} /> : <p className="mt-3 text-xs text-slate">{t('intervals.noSessionsToAttach')}</p>}
           </article>
         })}
       </section>}

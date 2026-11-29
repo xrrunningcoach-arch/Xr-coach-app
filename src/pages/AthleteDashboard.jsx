@@ -29,6 +29,7 @@ export default function AthleteDashboard({ section = 'hoy', onNavigate, onPropos
   const [mesocycles, setMesocycles] = useState([])
   const [sessions, setSessions] = useState([])
   const [intervalsActivities, setIntervalsActivities] = useState([])
+  const [intervalsRefresh, setIntervalsRefresh] = useState({ status: '', count: 0, message: '' })
   const [milestones, setMilestones] = useState([])
   const [hrZones, setHrZones] = useState(null)
   const [manualZones, setManualZones] = useState({})
@@ -74,6 +75,27 @@ export default function AthleteDashboard({ section = 'hoy', onNavigate, onPropos
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id, section])
 
+  async function refreshIntervalsNow() {
+    setIntervalsRefresh({ status: 'loading', count: 0, message: '' })
+    try {
+      const { data, error: invokeError } = await supabase.functions.invoke('intervals-sync', { body: { force_activities: true } })
+      if (invokeError) {
+        let serverMessage = ''
+        try {
+          const payload = await invokeError.context?.json?.()
+          serverMessage = payload?.error || payload?.message || ''
+        } catch { /* se muestra el error genérico del cliente */ }
+        throw new Error(serverMessage || invokeError.message)
+      }
+      if (data?.error) throw new Error(data.error)
+      if (data?.connected === false) throw new Error(t('connections.intervalsNotConnected'))
+      await loadData(true)
+      setIntervalsRefresh({ status: 'success', count: Number(data?.synced || 0), message: '' })
+    } catch (cause) {
+      setIntervalsRefresh({ status: 'error', count: 0, message: cause?.message || 'Error' })
+    }
+  }
+
   // Al entrar en «Objetivos» se refrescan los datos: así se ven al instante
   // las metas que se acaban de editar en «Mi perfil».
   useEffect(() => {
@@ -91,7 +113,7 @@ export default function AthleteDashboard({ section = 'hoy', onNavigate, onPropos
     if (disciplines.length === 0) setDisciplines(await fetchDisciplines())
 
     const { data: importedActivities } = await supabase.from('intervals_activities')
-      .select('provider_activity_id,session_id,activity_local_date,activity_type,activity_name,start_date_local,distance_m,moving_time_s,elapsed_time_s,average_hr,max_hr,source')
+      .select('provider_activity_id,session_id,session_detached,activity_order,activity_local_date,activity_type,activity_name,start_date_local,distance_m,moving_time_s,elapsed_time_s,average_hr,max_hr,source')
       .eq('profile_id', user.id)
       .order('start_date_local', { ascending: false })
       .limit(60)
@@ -175,7 +197,7 @@ export default function AthleteDashboard({ section = 'hoy', onNavigate, onPropos
 
   if (loading) return <LoadingScreen />
 
-  if (!plan && ['hoy', 'calendario'].includes(section) && !(section === 'hoy' && intervalsActivities.length > 0)) {
+  if (!plan && section === 'calendario') {
     return (
       <div className="bg-surface border border-mist rounded-sm p-8 text-center">
         <h2 className="font-display text-xl text-navy mb-2">{t('today.noPlanTitle')}</h2>
@@ -206,6 +228,7 @@ export default function AthleteDashboard({ section = 'hoy', onNavigate, onPropos
       {section === 'hoy' && (
         <TodayView
           today={today}
+          athleteId={user.id}
           profile={profile}
           plan={plan}
           race={race}
@@ -216,6 +239,8 @@ export default function AthleteDashboard({ section = 'hoy', onNavigate, onPropos
           evaluationsBySession={evaluationsBySession}
           unread={unread}
           wellnessSummary={wellnessSummary}
+          intervalsRefresh={intervalsRefresh}
+          onRefreshIntervals={refreshIntervalsNow}
           onUpdated={() => loadData(true)}
           onNavigate={onNavigate || (() => {})}
         />
@@ -225,6 +250,7 @@ export default function AthleteDashboard({ section = 'hoy', onNavigate, onPropos
         <AthleteCalendar
           plan={plan}
           sessions={sessions}
+          intervalsActivities={intervalsActivities}
           mesocycles={mesocycles}
           disciplines={disciplines}
           evaluationsBySession={evaluationsBySession}
