@@ -274,6 +274,7 @@ export default function CoachAthlete() {
             manualZones={manualZones}
             mesocycles={mesocycles}
             sessions={sessions}
+            intervalsBySession={intervalsBySession}
             disciplines={disciplines}
             races={races}
             onReload={loadAll}
@@ -592,7 +593,7 @@ function PlanBuilder({ athleteId, coachId, races, disciplines, onCreated }) {
 // ----------------------------------------------------------------------------
 // EDITAR PLAN + SESIONES + EVALUACIÓN
 // ----------------------------------------------------------------------------
-function PlanEditor({ plan, athleteId, mesocycles, sessions, disciplines, races, onReload, onSaveToLibrary, onShowInCalendar, reviewedSessionIds = new Set(), onReviewMarked, manualZones = {} }) {
+function PlanEditor({ plan, athleteId, mesocycles, sessions, intervalsBySession = new Map(), disciplines, races, onReload, onSaveToLibrary, onShowInCalendar, reviewedSessionIds = new Set(), onReviewMarked, manualZones = {} }) {
   const t = useT()
   const weeks = useMemo(() => {
     const byWeek = {}
