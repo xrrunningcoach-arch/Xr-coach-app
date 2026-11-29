@@ -65,7 +65,7 @@ export default function AthleteCalendar({
   const today = useToday()
   const [view, setView] = useState(readView)
   const [cursor, setCursor] = useState(() => today)
-  const [selectedDay, setSelectedDay] = useState(null)
+  const [selectedDay, setSelectedDay] = useState(() => view === 'month' ? today : null)
 
   useEffect(() => {
     try {
@@ -119,6 +119,7 @@ export default function AthleteCalendar({
     else {
       const d = parseISO(monthStart)
       setCursor(toISO(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + delta, 1))))
+      setSelectedDay(null)
     }
   }
 
@@ -130,10 +131,12 @@ export default function AthleteCalendar({
   function changeView(next) {
     if (next === view) return
     if (next === 'week' && selectedDay) setCursor(selectedDay)
+    if (next === 'month' && !selectedDay) setSelectedDay(today)
     setView(next)
   }
 
   const isCurrentPeriod = view === 'week' ? weekMonday === mondayOf(today) : monthStart.slice(0, 7) === today.slice(0, 7)
+  const isCurrentWeek = weekMonday === mondayOf(today)
 
   const title = view === 'week' ? weekRangeTitle(weekMonday) : monthTitle(monthStart)
   const midWeek = addDays(weekMonday, 3)
@@ -189,6 +192,37 @@ export default function AthleteCalendar({
     const items = days.flatMap((d) => byDate.get(d) || [])
     const done = items.filter((s) => s.status === 'completado').length
     const km = items.reduce((t, s) => t + sessionKm(s), 0)
+    const previousDays = isCurrentWeek ? days.map((iso, i) => ({ iso, i })).filter(({ iso }) => iso < today) : []
+    const upcomingDays = isCurrentWeek ? days.map((iso, i) => ({ iso, i })).filter(({ iso }) => iso >= today) : days.map((iso, i) => ({ iso, i }))
+    const previousSessions = previousDays.reduce((count, { iso }) => count + (byDate.get(iso) || []).length, 0)
+    const previousDone = previousDays.reduce((count, { iso }) => count + (byDate.get(iso) || []).filter((s) => s.status === 'completado').length, 0)
+
+    const renderDay = ({ iso, i }) => {
+      const list = byDate.get(iso) || []
+      const isToday = iso === today
+      const past = iso < today
+      return (
+        <section
+          id={`athlete-calendar-day-${iso}`}
+          key={iso}
+          aria-label={longDayTitle(iso)}
+          className={`grid grid-cols-[64px_minmax(0,1fr)] sm:grid-cols-[96px_minmax(0,1fr)] border-t border-mist ${isToday ? 'bg-red/[0.04]' : ''}`}
+        >
+          <div className={`px-2 sm:px-3 py-3 border-r border-mist text-center ${isToday ? 'border-r-2 border-r-red' : ''}`}>
+            <p className="font-mono text-[11px] text-slate uppercase">{WEEKDAY_SHORT[i]}</p>
+            <p className={`mx-auto mt-1 inline-flex items-center justify-center min-w-[32px] h-8 px-1 rounded-full font-display text-lg ${isToday ? 'bg-brand text-white' : past ? 'text-slate' : 'text-navy'}`}>
+              {dayNumber(iso)}
+            </p>
+            {(dayNumber(iso) === 1 || i === 0) && <p className="font-mono text-[10px] text-navy-light uppercase mt-0.5">{monthShort(iso)}</p>}
+          </div>
+          <div className="min-w-0">
+            {eventsByDate.has(iso) && <div className="px-5 pt-3 flex flex-wrap gap-1">{renderEvents(iso)}</div>}
+            {list.length > 0 ? renderCards(list) : <p className={`px-5 py-4 text-xs italic ${past ? 'text-slate/60' : 'text-slate'}`}>{t('cal.noTraining')}</p>}
+          </div>
+        </section>
+      )
+    }
+
     return (
       <div className="bg-surface border border-mist rounded-sm overflow-hidden">
         <div className="bg-bg-dim px-5 py-3 flex flex-wrap items-center justify-between gap-2">
@@ -199,40 +233,13 @@ export default function AthleteCalendar({
             {t('cal.sessionsCount', { done, total: items.length, km: Math.round(km * 10) / 10 })}
           </span>
         </div>
-        {days.map((iso, i) => {
-          const list = byDate.get(iso) || []
-          const isToday = iso === today
-          const past = iso < today
-          return (
-            <section
-              key={iso}
-              aria-label={longDayTitle(iso)}
-              className={`grid grid-cols-[64px_minmax(0,1fr)] sm:grid-cols-[96px_minmax(0,1fr)] border-t border-mist ${isToday ? 'bg-red/[0.04]' : ''}`}
-            >
-              <div className={`px-2 sm:px-3 py-3 border-r border-mist text-center ${isToday ? 'border-r-2 border-r-red' : ''}`}>
-                <p className="font-mono text-[11px] text-slate uppercase">{WEEKDAY_SHORT[i]}</p>
-                <p
-                  className={`mx-auto mt-1 inline-flex items-center justify-center min-w-[32px] h-8 px-1 rounded-full font-display text-lg ${
-                    isToday ? 'bg-brand text-white' : past ? 'text-slate' : 'text-navy'
-                  }`}
-                >
-                  {dayNumber(iso)}
-                </p>
-                {(dayNumber(iso) === 1 || i === 0) && (
-                  <p className="font-mono text-[10px] text-navy-light uppercase mt-0.5">{monthShort(iso)}</p>
-                )}
-              </div>
-              <div className="min-w-0">
-                {eventsByDate.has(iso) && <div className="px-5 pt-3 flex flex-wrap gap-1">{renderEvents(iso)}</div>}
-                {list.length > 0 ? (
-                  renderCards(list)
-                ) : (
-                  <p className={`px-5 py-4 text-xs italic ${past ? 'text-slate/60' : 'text-slate'}`}>{t('cal.noTraining')}</p>
-                )}
-              </div>
-            </section>
-          )
-        })}
+        {previousDays.length > 0 && <details className="border-t border-mist">
+          <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-slate hover:bg-bg-dim">
+            {t('cal.previousDays', { count: previousDays.length, sessions: previousSessions, done: previousDone })}
+          </summary>
+          {previousDays.map(renderDay)}
+        </details>}
+        {upcomingDays.map(renderDay)}
       </div>
     )
   }

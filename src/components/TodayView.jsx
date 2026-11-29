@@ -137,7 +137,7 @@ function SessionBlock({ session, discipline, color, evaluations, onUpdated, toda
 }
 
 // Pantalla «Hoy»: lo que el atleta necesita al abrir la app, en una sola columna.
-export default function TodayView({ today, profile, plan, race, sessions, intervalsActivities = [], disciplines, evaluationsBySession, unread, onUpdated, onNavigate, manualZones = {} }) {
+export default function TodayView({ today, profile, plan, race, sessions, intervalsActivities = [], wellnessSummary = null, disciplines, evaluationsBySession, unread, onUpdated, onNavigate, manualZones = {} }) {
   const t = useT()
 
   const data = useMemo(() => {
@@ -257,6 +257,20 @@ export default function TodayView({ today, profile, plan, race, sessions, interv
           </article>
         })}
       </section>}
+
+      <section className="rounded-xl border border-mist bg-surface p-4" aria-label={t('wellness.title')}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><p className="font-mono text-[11px] uppercase text-navy-light">{t('wellness.title')}</p>
+            {wellnessSummary ? <p className="mt-1 text-xs text-slate">{t('wellness.lastUpdate', { date: new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(`${wellnessSummary.wellness_date}T12:00:00`)) })}</p> : <p className="mt-1 text-xs text-slate">{t('wellness.empty')}</p>}
+          </div>
+          {onNavigate && <button type="button" onClick={() => onNavigate('bienestar')} className="min-h-10 rounded-lg bg-bg-dim px-3 py-2 text-sm font-semibold text-navy hover:bg-brand/20">{t('wellness.viewDetails')}</button>}
+        </div>
+        {wellnessSummary && <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm">
+          <span><strong className="font-semibold text-purple-700">{t('wellness.hrv')}:</strong> {wellnessSummary.hrv_rmssd != null ? `${wellnessSummary.hrv_rmssd} ms` : '—'}</span>
+          <span><strong className="font-semibold text-red-600">{t('wellness.restingHr')}:</strong> {wellnessSummary.resting_hr != null ? `${wellnessSummary.resting_hr} bpm` : '—'}</span>
+          <span><strong className="font-semibold text-blue-700">{t('wellness.sleep')}:</strong> {wellnessSummary.sleep_seconds != null ? `${Math.floor(wellnessSummary.sleep_seconds / 3600)} h ${Math.floor((wellnessSummary.sleep_seconds % 3600) / 60)} min` : '—'}</span>
+        </div>}
+      </section>
 
       {onNavigate && <button type="button" onClick={() => onNavigate('quedadas')} className="group w-full rounded-xl border border-brand/60 bg-brand/10 p-4 text-left transition hover:border-brand hover:bg-brand/20 sm:flex sm:items-center sm:justify-between sm:gap-4 sm:p-5">
         <span><span className="block font-display text-xl text-navy">{t('today.findGroup')}</span><span className="mt-1 block text-sm text-slate">{t('today.findGroupHelp')}</span></span>

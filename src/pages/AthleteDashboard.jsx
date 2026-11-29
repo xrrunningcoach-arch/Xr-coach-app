@@ -34,6 +34,7 @@ export default function AthleteDashboard({ section = 'hoy', onNavigate, onPropos
   const [manualZones, setManualZones] = useState({})
   const [thresholdTest, setThresholdTest] = useState(null)
   const [hrv, setHrv] = useState([])
+  const [wellnessSummary, setWellnessSummary] = useState(null)
   const [athleteProfile, setAthleteProfile] = useState(null)
   const [tests, setTests] = useState([])
   const [evaluationsBySession, setEvaluationsBySession] = useState({})
@@ -58,7 +59,7 @@ export default function AthleteDashboard({ section = 'hoy', onNavigate, onPropos
       try {
         const { data, error } = await supabase.functions.invoke('intervals-sync', { body: {} })
         if (error) throw error
-        if (data?.synced > 0) await loadData(true)
+        if (data?.synced > 0 || data?.wellness_synced > 0) await loadData(true)
       } catch (error) {
         console.warn('Intervals automatic sync was deferred:', error?.message || error)
       }
@@ -98,14 +99,16 @@ export default function AthleteDashboard({ section = 'hoy', onNavigate, onPropos
 
     // Zonas manuales y perfil: no dependen del plan (si aún no existen las
     // tablas de la migración 0004, simplemente quedan vacías).
-    const [{ data: manual }, { data: profileRow }, { data: thr }, { data: hrvRows }] = await Promise.all([
+    const [{ data: manual }, { data: profileRow }, { data: thr }, { data: hrvRows }, { data: wellnessRow }] = await Promise.all([
       supabase.from('athlete_hr_zones').select('manual_zones').eq('athlete_id', user.id).maybeSingle(),
       supabase.from('athlete_profiles').select('*').eq('profile_id', user.id).maybeSingle(),
       supabase.from('threshold_tests').select('*').eq('athlete_id', user.id).order('test_date', { ascending: false }).limit(1),
       supabase.from('hrv_readings').select('*').eq('athlete_id', user.id).order('reading_date', { ascending: false }).limit(60),
+      supabase.from('intervals_wellness').select('wellness_date,hrv_rmssd,resting_hr,sleep_seconds,readiness').eq('profile_id', user.id).order('wellness_date', { ascending: false }).limit(1).maybeSingle(),
     ])
     setThresholdTest(thr?.[0] || null)
     setHrv(hrvRows || [])
+    setWellnessSummary(wellnessRow || null)
     setManualZones(sanitizeManualZones(manual?.manual_zones))
     setAthleteProfile(profileRow || null)
 
@@ -212,6 +215,7 @@ export default function AthleteDashboard({ section = 'hoy', onNavigate, onPropos
           disciplines={disciplines}
           evaluationsBySession={evaluationsBySession}
           unread={unread}
+          wellnessSummary={wellnessSummary}
           onUpdated={() => loadData(true)}
           onNavigate={onNavigate || (() => {})}
         />
