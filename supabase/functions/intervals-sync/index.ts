@@ -1,4 +1,6 @@
-import { createClient } from 'npm:@supabase/supabase-js@2'
+// Pin to the version used by this app's lockfile so Supabase's Edge bundler
+// resolves its matching auth-js dependency consistently.
+import { createClient } from 'npm:@supabase/supabase-js@2.117.3'
 import { fetchAndStoreIntervalsDetails } from '../_shared/intervalsDetails.ts'
 import { emitSystemPush } from '../_shared/pushNotification.ts'
 
