@@ -13,6 +13,7 @@ import StrengthExercises from './StrengthExercises'
 import { ui } from '../ui/ui'
 import { useT } from '../i18n'
 import IntervalsSessionActivities from './IntervalsSessionActivities'
+import { notifyPush } from '../lib/pushEvents'
 
 // Fila de edición de una sesión (vista del entrenador). Movida desde
 // CoachAthlete.jsx para poder usarla también desde el calendario; añade el
@@ -67,14 +68,20 @@ export default function CoachSessionRow({ session, athleteId, disciplines, inter
       .eq('id', session.id)
     setSaving(false)
     if (error) ui.error(error.message)
-    else onChanged()
+    else {
+      notifyPush('session_changed', { athleteId, sessionId: session.id })
+      onChanged()
+    }
   }
 
   async function handleDelete() {
     if (!(await ui.confirm(t('csr.confirmDelete'), { danger: true, confirmLabel: t('c.delete') }))) return
     const { error } = await supabase.from('sessions').delete().eq('id', session.id)
     if (error) ui.error(error.message)
-    else onChanged()
+    else {
+      notifyPush('session_cancelled', { athleteId, sessionId: session.id, sessionType: session.session_type })
+      onChanged()
+    }
   }
 
   async function loadEvaluations() {
@@ -101,6 +108,7 @@ export default function CoachSessionRow({ session, athleteId, disciplines, inter
     }
     setReviewed(true)
     onReviewMarked?.(session.id)
+    notifyPush('session_reviewed', { athleteId, sessionId: session.id })
   }
 
   function toggleEval() {

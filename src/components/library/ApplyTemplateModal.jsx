@@ -7,6 +7,7 @@ import { fetchDisciplines } from '../../lib/disciplines'
 import { longDayTitle, mondayOf, shortDate, todayISO } from '../../lib/dates'
 import { kindLabel, templateSummary } from '../../lib/templates'
 import { applyTemplateToAthlete, previewApplication } from '../../lib/templatesApi'
+import { notifyPush } from '../../lib/pushEvents'
 
 const inputCls = 'w-full border border-mist rounded-sm px-3 py-2 text-sm bg-surface focus:outline-none focus:border-navy'
 const labelCls = 'block font-mono text-xs text-slate mb-1'
@@ -108,6 +109,9 @@ export default function ApplyTemplateModal({ item: fixedItem = null, athlete: fi
     }
     setBusy(false)
     setResults(out)
+    for (const row of out.filter((result) => result.ok)) {
+      notifyPush('plan_updated', { athleteId: row.athleteId, message: `Tu entrenador ha añadido ${row.sessions} entrenamiento(s) a tu calendario.` })
+    }
     if (out.some((r) => r.ok)) onDone?.(out)
   }
 

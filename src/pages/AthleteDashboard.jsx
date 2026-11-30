@@ -15,6 +15,7 @@ import { pickMaxHr, sanitizeManualZones } from '../lib/zones'
 import ThresholdsPanel from '../components/ThresholdsPanel'
 import RpeScaleTable from '../components/RpeScaleTable'
 import { ui } from '../ui/ui'
+import { notifyPush } from '../lib/pushEvents'
 
 // Datos del plan del atleta. La navegación entre secciones vive ahora en el
 // panel lateral (AthleteHome); este componente recibe la sección activa y
@@ -315,16 +316,20 @@ function TestsView({ tests, plan, onChanged }) {
     event.preventDefault()
     if (!plan) return
     setSaving(true)
-    const { error } = await supabase.from('tests').insert({ ...form, plan_id: plan.id })
+    const { data, error } = await supabase.from('tests').insert({ ...form, plan_id: plan.id }).select('id').single()
     setSaving(false)
     if (error) { ui.error(error.message); return }
+    notifyPush('goal_updated', { title: form.test_type || 'Se ha añadido una nueva prueba o marca.', eventKey: `test-create-${data.id}` })
     setForm({ test_date: '', block_label: '', test_type: '', distance: '', result: '', pace: '', observations: '' })
     onChanged()
   }
   async function deleteTest(id) {
     const { error } = await supabase.from('tests').delete().eq('id', id)
     if (error) ui.error(error.message)
-    else onChanged()
+    else {
+      notifyPush('goal_updated', { title: 'Se ha eliminado una prueba o marca.', eventKey: `test-delete-${id}` })
+      onChanged()
+    }
   }
   return (
     <div className="space-y-5">

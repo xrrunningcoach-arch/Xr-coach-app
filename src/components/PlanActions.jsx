@@ -3,6 +3,7 @@ import { supabase } from '../supabaseClient'
 import Modal from './Modal'
 import { useT } from '../i18n'
 import { ui } from '../ui/ui'
+import { notifyPush } from '../lib/pushEvents'
 
 const inputCls = 'w-full border border-mist rounded-sm px-3 py-2 text-sm bg-surface text-navy focus:outline-none focus:border-navy'
 const labelCls = 'block font-mono text-xs text-slate mb-1'
@@ -38,6 +39,7 @@ export default function PlanActions({ plan, races, sessionCount, onChanged }) {
     setBusy(false)
     if (error) return ui.error(error.message)
     ui.success(t('plan.saved'))
+    notifyPush('plan_updated', { athleteId: plan.athlete_id, message: 'Tu entrenador ha actualizado el objetivo o las fechas del plan.' })
     setEditing(false)
     onChanged()
   }
@@ -50,6 +52,7 @@ export default function PlanActions({ plan, races, sessionCount, onChanged }) {
     setBusy(false)
     if (error) return ui.error(error.message)
     ui.success(t('plan.deleted'))
+    notifyPush('plan_updated', { athleteId: plan.athlete_id, message: 'Tu entrenador ha eliminado tu plan de entrenamiento.' })
     onChanged()
   }
 

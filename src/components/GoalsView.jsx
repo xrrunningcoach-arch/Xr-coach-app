@@ -3,6 +3,7 @@ import { tr, useT } from '../i18n'
 import { useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { ui } from '../ui/ui'
+import { notifyPush } from '../lib/pushEvents'
 import AthleteProfileForm from '../pages/AthleteProfileForm'
 
 function Card({ title, children }) {
@@ -117,7 +118,10 @@ export default function GoalsView({ plan, race, milestones, athleteProfile, prof
                   <button type="button" onClick={async () => {
                     const { error } = await supabase.from('milestones').delete().eq('id', m.id)
                     if (error) ui.error(error.message)
-                    else onChanged?.()
+                    else {
+                      notifyPush('goal_updated', { title: `Se ha eliminado «${m.title}».`, eventKey: `goal-delete-${m.id}` })
+                      onChanged?.()
+                    }
                   }} className="shrink-0 text-xs font-semibold text-red">{t('c.delete')}</button>
                 </div>
               )
@@ -127,9 +131,10 @@ export default function GoalsView({ plan, race, milestones, athleteProfile, prof
         {plan && <form onSubmit={async (event) => {
           event.preventDefault()
           setSaving(true)
-          const { error } = await supabase.from('milestones').insert({ ...form, plan_id: plan.id })
+          const { data, error } = await supabase.from('milestones').insert({ ...form, plan_id: plan.id }).select('id').single()
           setSaving(false)
           if (error) { ui.error(error.message); return }
+          notifyPush('goal_updated', { title: form.title, eventKey: `goal-create-${data.id}` })
           setForm({ event_date: '', title: '', type: 'goal', week_ref: '', notes: '' })
           onChanged?.()
         }} className="mt-5 grid gap-3 border-t border-mist pt-5 sm:grid-cols-2">

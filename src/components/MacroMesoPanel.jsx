@@ -6,6 +6,7 @@ import { cycleDatesFromWeeks, cycleRange, cycleWeeksFromDates, overlappingCycles
 import { ui } from '../ui/ui'
 import { useT } from '../i18n'
 import { sessionKm } from '../lib/stats'
+import { notifyPush } from '../lib/pushEvents'
 
 // Semáforo de macrociclos y mesociclos: rojo = pendiente, ámbar = en curso,
 // verde = completado. Se cambia a mano.
@@ -433,8 +434,7 @@ export default function MacroMesoPanel({ plan, macrocycles, mesocycles, sessions
         if (!taken.has(session_date)) break
       }
     }
-    await run(
-      supabase.from('sessions').insert({
+    const { data: created, error } = await supabase.from('sessions').insert({
         plan_id: plan.id,
         mesocycle_id: meso.id,
         week_number: week,
@@ -446,8 +446,10 @@ export default function MacroMesoPanel({ plan, macrocycles, mesocycles, sessions
         km_estimated: null,
         rpe_theoretical: '',
         status: 'pendiente',
-      })
-    )
+      }).select('id').single()
+    if (error) { ui.error(error.message); return }
+    await onReload(true)
+    if (created?.id) notifyPush('session_created', { athleteId: plan.athlete_id, sessionId: created.id })
   }
 
   function renderWeek(meso, week) {

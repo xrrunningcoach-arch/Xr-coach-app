@@ -10,6 +10,7 @@ import { ui } from '../ui/ui'
 import ExerciseList from './ExerciseList'
 import { formatPace } from '../lib/stats'
 import IntervalsSessionActivities from './IntervalsSessionActivities'
+import { notifyPush } from '../lib/pushEvents'
 
 // Tarjeta de actividad del atleta. Movida SIN CAMBIOS desde AthleteDashboard.jsx
 // (mismo HTML y mismas clases CSS) para poder renderizarla dentro del
@@ -33,6 +34,7 @@ export default function SessionRow({ session, discipline, evaluations, onUpdated
       ui.error(t('card.saveError', { msg: error.message }))
       return
     }
+    notifyPush(status === 'completado' ? 'session_completed' : 'session_skipped', { sessionId: session.id })
     ui.success(status === 'completado' ? t('log.saved') : t('log.skippedMsg'))
     setOpen(false)
     onUpdated()

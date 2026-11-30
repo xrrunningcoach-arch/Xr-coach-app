@@ -146,7 +146,7 @@ export default function Layout({ children, wide = false }) {
             <IconUser width={19} height={19} />{t('nav.profile')}<span className="ml-auto text-slate">→</span>
           </button>}
 
-          <div className="mt-4"><PushNotificationSettings userId={profile.id} /></div>
+          <div className="mt-4"><PushNotificationSettings userId={profile.id} role={profile.role} /></div>
 
           <button type="button" onClick={handleSignOut} className="mt-4 flex min-h-12 w-full items-center justify-center rounded-lg border border-red/40 px-4 text-sm font-bold text-red hover:bg-red/10">
             {t('common.signOut')}

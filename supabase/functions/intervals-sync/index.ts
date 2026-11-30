@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { fetchAndStoreIntervalsDetails } from '../_shared/intervalsDetails.ts'
+import { emitSystemPush } from '../_shared/pushNotification.ts'
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -66,9 +67,13 @@ Deno.serve(async (request) => {
     url.searchParams.set('newest', newest)
     let response: Response
     try { response = await fetch(url, { headers: { Authorization: `Bearer ${connection.access_token}` } }) }
-    catch { return json({ error: 'Intervals.icu is temporarily unavailable' }, 502) }
+    catch {
+      await emitSystemPush(supabaseUrl, serviceKey, { kind: 'internal_sync_failed', athleteId: ownerId, message: 'No se pudo contactar con Intervals.icu para sincronizar las actividades.', eventKey: `activity-${ownerId}-${newest}` })
+      return json({ error: 'Intervals.icu is temporarily unavailable' }, 502)
+    }
     if (!response.ok) {
       console.error('Intervals activity sync returned', response.status)
+      await emitSystemPush(supabaseUrl, serviceKey, { kind: 'internal_sync_failed', athleteId: ownerId, message: `Intervals.icu rechazó la sincronización de actividades (${response.status}).`, eventKey: `activity-${ownerId}-${newest}` })
       return json({ error: 'Intervals.icu rejected the activity sync', status: response.status }, 502)
     }
     const activities = await response.json().catch(() => null)
@@ -103,6 +108,13 @@ Deno.serve(async (request) => {
       } catch (detailError) {
         console.error('Could not fetch Intervals activity detail', detailError instanceof Error ? detailError.message : 'unknown error')
       }
+      const { data: linked } = await admin.from('intervals_activities').select('session_id').eq('profile_id', ownerId).eq('provider_activity_id', String(activity.id)).maybeSingle()
+      if (linked?.session_id) await emitSystemPush(supabaseUrl, serviceKey, {
+        kind: 'internal_activity_synced',
+        athleteId: ownerId,
+        activityId: String(activity.id),
+        sessionId: linked.session_id,
+      })
     }
   }
 
@@ -152,6 +164,12 @@ Deno.serve(async (request) => {
       wellnessError = 'Could not contact Intervals.icu to refresh Wellness.'
     }
     if (!wellnessError) syncTimes.last_wellness_sync_at = now
+    if (wellnessError) await emitSystemPush(supabaseUrl, serviceKey, { kind: 'internal_sync_failed', athleteId: ownerId, message: wellnessError, eventKey: `wellness-${ownerId}-${newest}` })
+    if (wellnessSynced > 0 && !wellnessError) await emitSystemPush(supabaseUrl, serviceKey, {
+      kind: 'internal_wellness_updated',
+      athleteId: ownerId,
+      date: newest,
+    })
   }
   if (Object.keys(syncTimes).length) {
     const { error: timestampError } = await admin.from('intervals_connections').update(syncTimes).eq('profile_id', ownerId)

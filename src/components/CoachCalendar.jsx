@@ -29,6 +29,7 @@ import {
 import { ui } from '../ui/ui'
 import { useT } from '../i18n'
 import { raceName } from '../lib/disciplines'
+import { notifyPush } from '../lib/pushEvents'
 
 const VIEWS = [
   { id: 'week', key: 'cal.week' },
@@ -199,6 +200,7 @@ export default function CoachCalendar({ athlete, athleteId, plan, sessions, inte
     setBusy(false)
     setSelectedId(data.id)
     setSelectedDay(iso)
+    notifyPush('session_created', { athleteId, sessionId: data.id })
   }
 
   async function moveSession(sessionId, iso) {
@@ -217,6 +219,7 @@ export default function CoachCalendar({ athlete, athleteId, plan, sessions, inte
     else if (placement.week_number > plan.duration_weeks) {
       await supabase.from('training_plans').update({ duration_weeks: placement.week_number }).eq('id', plan.id)
     }
+    if (!error) notifyPush('session_changed', { athleteId, sessionId })
     await onReload(true)
     setBusy(false)
   }

@@ -13,6 +13,7 @@ import RpeSelector from './RpeSelector'
 import { buildSubmitParams } from '../lib/sessionLog'
 import StatusBadge from './StatusBadge'
 import { IconCheck, IconUser } from './icons'
+import { notifyPush } from '../lib/pushEvents'
 
 // Registro en 3 toques: esfuerzo (0-10) + enlace + notas, y «completada».
 // Usa el mismo RPC (submit_session) que la tarjeta completa.
@@ -32,6 +33,7 @@ function QuickLog({ session, onSaved }) {
       ui.error(t('log.error', { msg: error.message }))
       return
     }
+    notifyPush(status === 'completado' ? 'session_completed' : 'session_skipped', { sessionId: session.id })
     ui.success(status === 'completado' ? t('log.saved') : t('log.skippedMsg'))
     onSaved()
   }

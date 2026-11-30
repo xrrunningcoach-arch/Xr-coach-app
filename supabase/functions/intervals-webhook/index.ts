@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { fetchAndStoreIntervalsDetails } from '../_shared/intervalsDetails.ts'
+import { emitSystemPush } from '../_shared/pushNotification.ts'
 
 function readKey(mapName: string, legacyName: string) {
   try {
@@ -51,7 +52,15 @@ Deno.serve(async (request) => {
       wellnessUrl.searchParams.set('newest', newest)
       try {
         const response = await fetch(wellnessUrl, { headers: { Authorization: `Bearer ${connection.access_token}` } })
-        if (!response.ok) { console.error('Intervals wellness webhook sync returned', response.status); continue }
+        if (!response.ok) {
+          console.error('Intervals wellness webhook sync returned', response.status)
+          await emitSystemPush(supabaseUrl, serviceKey, {
+            kind: 'internal_sync_failed', athleteId: connection.profile_id,
+            message: `Intervals.icu rechazó la sincronización de bienestar (${response.status}).`,
+            eventKey: `wellness-${connection.profile_id}-${new Date().toISOString().slice(0, 10)}`,
+          })
+          continue
+        }
         const wellness = await response.json().catch(() => null)
         if (!Array.isArray(wellness)) continue
         const receivedAt = new Date().toISOString()
@@ -76,8 +85,16 @@ Deno.serve(async (request) => {
           if (error) { console.error('Could not store Intervals wellness', error.message); continue }
           wellnessStored += rows.length
           await admin.from('intervals_connections').update({ last_wellness_sync_at: receivedAt }).eq('profile_id', connection.profile_id)
+          await emitSystemPush(supabaseUrl, serviceKey, { kind: 'internal_wellness_updated', athleteId: connection.profile_id, date: newest })
         }
-      } catch (error) { console.error('Intervals wellness webhook failed', error instanceof Error ? error.message : 'unknown error') }
+      } catch (error) {
+        console.error('Intervals wellness webhook failed', error instanceof Error ? error.message : 'unknown error')
+        await emitSystemPush(supabaseUrl, serviceKey, {
+          kind: 'internal_sync_failed', athleteId: connection.profile_id,
+          message: 'No se pudieron actualizar los datos de bienestar desde Intervals.icu.',
+          eventKey: `wellness-${connection.profile_id}-${new Date().toISOString().slice(0, 10)}`,
+        })
+      }
       continue
     }
     if (!['ACTIVITY_UPLOADED', 'ACTIVITY_ANALYZED', 'ACTIVITY_UPDATED'].includes(event?.type) || !event.activity?.id || !event.athlete_id) continue
@@ -114,6 +131,15 @@ Deno.serve(async (request) => {
       await fetchAndStoreIntervalsDetails(admin, connection.profile_id, connection.access_token, String(activity.id), ['ACTIVITY_UPDATED', 'ACTIVITY_ANALYZED'].includes(event.type))
     } catch (detailError) {
       console.error('Could not fetch Intervals activity streams', detailError instanceof Error ? detailError.message : 'unknown error')
+    }
+    if (event.type === 'ACTIVITY_UPLOADED') {
+      const { data: linked } = await admin.from('intervals_activities').select('session_id').eq('profile_id', connection.profile_id).eq('provider_activity_id', String(activity.id)).maybeSingle()
+      if (linked?.session_id) await emitSystemPush(supabaseUrl, serviceKey, {
+        kind: 'internal_activity_synced',
+        athleteId: connection.profile_id,
+        activityId: String(activity.id),
+        sessionId: linked.session_id,
+      })
     }
   }
   return Response.json({ ok: true, stored, wellness_stored: wellnessStored })

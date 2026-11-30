@@ -28,6 +28,7 @@ import IntervalsWellnessPanel from '../components/IntervalsWellnessPanel'
 import { ui } from '../ui/ui'
 import { useT } from '../i18n'
 import { IconCalendar, IconChat, IconHeart, IconHome, IconUser } from '../components/icons'
+import { notifyPush } from '../lib/pushEvents'
 
 export default function CoachAthlete() {
   const { athleteId } = useParams()
@@ -477,6 +478,7 @@ function PlanBuilder({ athleteId, coachId, races, disciplines, onCreated }) {
       return
     }
 
+    notifyPush('plan_updated', { athleteId, message: 'Tu entrenador ha creado un nuevo plan de entrenamiento.' })
     onCreated()
   }
 
@@ -630,7 +632,7 @@ function PlanEditor({ plan, athleteId, mesocycles, sessions, intervalsBySession 
         if (!taken.has(candidate)) break
       }
     }
-    const { error } = await supabase.from('sessions').insert({
+    const { data: createdSession, error } = await supabase.from('sessions').insert({
       plan_id: plan.id,
       mesocycle_id: mesocycleId,
       week_number: weekNumber,
@@ -642,9 +644,12 @@ function PlanEditor({ plan, athleteId, mesocycles, sessions, intervalsBySession 
       km_estimated: null,
       rpe_theoretical: '',
       status: 'pendiente',
-    })
+    }).select('id').single()
     if (error) ui.error(error.message)
-    else onReload()
+    else {
+      notifyPush('session_created', { athleteId, sessionId: createdSession.id })
+      onReload()
+    }
   }
 
   const undated = sessions.filter((s) => !s.session_date)

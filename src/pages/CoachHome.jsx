@@ -8,6 +8,7 @@ import InvitePanel from '../components/InvitePanel'
 import PendingCoaches from '../components/PendingCoaches'
 import { IconAlert, IconUser, IconUsers } from '../components/icons'
 import { ui } from '../ui/ui'
+import PushNotificationSettings from '../components/PushNotificationSettings'
 import { addDays, todayISO } from '../lib/dates'
 import { computeCompliance, sortByUrgency } from '../lib/compliance'
 
@@ -178,6 +179,13 @@ export default function CoachHome() {
         </button>
       </div>
       {showInvite && <InvitePanel onClose={() => setShowInvite(false)} />}
+
+      <details className="rounded-xl border border-mist bg-surface p-4">
+        <summary className="min-h-11 cursor-pointer list-none rounded-lg bg-bg-dim px-4 py-3 font-display text-lg text-navy marker:hidden">
+          {t('push.title')} <span className="ml-2 text-sm font-sans font-normal text-slate">{t('push.coachPanelHint')}</span>
+        </summary>
+        <div className="mt-3"><PushNotificationSettings userId={user.id} role="coach" /></div>
+      </details>
       <PendingCoaches />
 
       {error && <p className="text-red text-sm">{error}</p>}
